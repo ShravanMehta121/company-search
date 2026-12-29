@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Company search | FileSure assignment</title>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f5f7fa;--card:#fff;--ink:#14213d;--soft:#55627a;--line:#d8dfe9;--accent:#1f4fd1;--mark:#ffe9a8;--ok:#146c43;--warn:#8a5300;--bad:#a82a2a}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1626;--card:#172036;--ink:#e8edf7;--soft:#a4b0c8;--line:#2b3754;--accent:#8fb0ff;--mark:#5c4a0c;--ok:#6fd3a0;--warn:#f0bd63;--bad:#ff9b9b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Public Sans",system-ui,sans-serif}
+main{max-width:780px;margin:auto;padding:40px 16px 64px}
+h1{font-size:clamp(1.6rem,5vw,2.3rem);line-height:1.2;margin:0 0 6px}
+p{margin:0}.soft{color:var(--soft)}
+label{display:block;font-weight:600;font-size:.9rem;margin-bottom:4px}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:11px 12px;min-height:46px}
+input,select{width:100%}
+#q{font-size:1.1rem;border:2px solid var(--accent)}
+button{cursor:pointer;font-weight:600;color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.search{margin-top:24px}
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+#summary{margin:24px 0 10px}
+ul{list-style:none;margin:0;padding:0}
+li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:10px;overflow-wrap:anywhere}
+.top{display:flex;justify-content:space-between;gap:12px;align-items:start}
+h2{font-size:1.08rem;margin:0}
+.status{font-weight:700;font-size:.85rem;white-space:nowrap;color:var(--warn)}
+.status.Active{color:var(--ok)}.status.Strike{color:var(--bad)}
+mark{background:var(--mark);color:inherit}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px 16px;margin:12px 0 0}
+dt{color:var(--soft);font-size:.8rem}dd{margin:0;font-weight:600}
+.copy{border:0;background:none;padding:0;min-height:0;text-decoration:underline;font-size:.85rem}
+.note{font-size:.9rem;color:var(--warn);margin-top:10px}
+.empty{background:var(--card);border:1px dashed var(--line);border-radius:10px;padding:20px}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#more{display:block;margin:8px auto}
+</style>
+</head>
+<body>
+<main>
+  <h1>Find a company</h1>
+  <p class="soft">Search by name, former name or company number. Spelling doesn’t need to be exact.</p>
+  <div class="search">
+    <label for="q">Company name or number</label>
+    <input id="q" type="search" maxlength="100" autocomplete="off" placeholder="For example, Bluepeak Software">
+  </div>
+  <div class="filters">
+    <div><label for="state">State</label><select id="state"><option value="">All states</option></select></div>
+    <div><label for="status">Status</label><select id="status"><option value="">All statuses</option></select></div>
+  </div>
+  <p id="summary" role="status">Loading companies…</p>
+  <div id="empty"></div>
+  <ul id="list"></ul>
+  <button id="more" hidden>Show more</button>
+  <p class="soft">All companies shown here are made up for this assignment.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const fields = ['q', 'state', 'status'];
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+let limit = 20, timer, controller;
+
+function highlight(text, q) {
+  const terms = q.toLowerCase().split(/[^a-z0-9]+/).filter(t => t.length > 2);
+  return text.split(/(\s+)/).map(w =>
+    terms.some(t => w.toLowerCase().startsWith(t)) ? `<mark>${esc(w)}</mark>` : esc(w)).join('');
+}
+const date = d => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const money = n => '₹' + Number(n).toLocaleString('en-IN');
+
+function card(c, q) {
+  const type = c.company_number.slice(-9, -6) === 'PLC' ? 'Public' : 'Private';
+  return `<li>
+    <div class="top"><h2>${highlight(c.name, q)}</h2><span class="status ${esc(c.status.split(' ')[0])}">${esc(c.status)}</span></div>
+    ${c.old_name ? `<p class="soft">Formerly ${highlight(c.old_name, q)}${c.via === 'old name' ? ' (matched on this former name)' : ''}</p>` : ''}
+    <p class="soft">${esc(c.company_number)} <button class="copy" data-copy="${esc(c.company_number)}">Copy number</button></p>
+    <dl>
+      <div><dt>State</dt><dd>${esc(c.state)}</dd></div>
+      <div><dt>Incorporated</dt><dd>${date(c.incorporated)}</dd></div>
+      <div><dt>Paid-up capital</dt><dd>${money(c.paid_up_capital_inr)}</dd></div>
+      <div><dt>Type</dt><dd>${type}</dd></div>
+    </dl>
+    ${c.twins ? `<p class="note">${c.twins} other ${c.twins > 1 ? 'companies have' : 'company has'} a very similar name. Check the number, state and date.</p>` : ''}
+  </li>`;
+}
+
+async function run() {
+  controller?.abort();
+  controller = new AbortController();
+  const values = Object.fromEntries(fields.map(f => [f, $(f).value.trim()]));
+  const params = new URLSearchParams(Object.entries(values).filter(([, v]) => v));
+  history.replaceState(null, '', params.size ? '?' + params : location.pathname);
+  params.set('limit', limit);
+  try {
+    const res = await fetch('/api/search?' + params, { signal: controller.signal });
+    if (!res.ok) throw new Error(res.status);
+    render(await res.json(), values);
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    $('summary').textContent = '';
+    $('list').innerHTML = '';
+    $('more').hidden = true;
+    $('empty').innerHTML = '<div class="empty"><h2>Search didn’t load</h2><p>Check your connection, then try again.</p><div class="actions"><button data-retry>Try again</button></div></div>';
+  }
+}
+
+function render(data, { q, state, status }) {
+  for (const [id, options] of [['state', data.states], ['status', data.statuses]]) {
+    const select = $(id);
+    if (select.dataset.ready) continue;
+    const chosen = select.value;
+    select.length = 1;
+    for (const o of options) select.add(new Option(o));
+    select.value = chosen;
+    select.dataset.ready = 'yes';
+  }
+  const count = `${data.total} ${data.total === 1 ? 'company' : 'companies'}`;
+  $('summary').textContent = !data.total ? '' : q ? `${count} found, best match first` : `${count}, A to Z`;
+  if (q.length >= 100) $('summary').textContent += ' (only the first 100 characters are searched)';
+  $('list').innerHTML = data.results.map(c => card(c, q)).join('');
+  $('more').hidden = data.results.length >= data.total;
+  const filtered = state || status, hidden = data.totalWithoutFilters;
+  $('empty').innerHTML = data.total ? '' : `<div class="empty" role="alert">
+    <h2>No company matches${q ? ` “${esc(q)}”` : ' these filters'}</h2>
+    <p>${filtered && hidden ? `${hidden} ${hidden === 1 ? 'match is' : 'matches are'} hidden by your filters.`
+      : 'Try one distinctive word from the name, a former name, or the last 6 digits of the company number.'}</p>
+    <div class="actions">${filtered ? '<button data-clear>Clear filters</button>' : ''}
+    ${q.split(/\s+/).length > 1 ? `<button data-try="${esc(q.split(/\s+/)[0])}">Search “${esc(q.split(/\s+/)[0])}” only</button>` : ''}
+    ${q ? '<button data-try="">Browse all companies</button>' : ''}</div></div>`;
+}
+
+function update(delay = 0) { limit = 20; clearTimeout(timer); timer = setTimeout(run, delay); }
+$('q').addEventListener('input', () => update(200));
+$('state').addEventListener('change', () => update());
+$('status').addEventListener('change', () => update());
+$('more').addEventListener('click', () => { limit += 20; run(); });
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.copy) {
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
+    catch { b.textContent = 'Select the number to copy it'; }
+  }
+  if ('clear' in b.dataset) { $('state').value = $('status').value = ''; update(); }
+  if ('try' in b.dataset) { $('q').value = b.dataset.try; update(); }
+  if ('retry' in b.dataset) run();
+});
+$('q').value = new URLSearchParams(location.search).get('q') || '';
+// Filter values from a shared link are needed before the menus have loaded
+for (const id of ['state', 'status']) {
+  const v = new URLSearchParams(location.search).get(id);
+  if (v) { $(id).add(new Option(v, v, true, true)); }
+}
+run();
+</script>
+</body>
+</html>
